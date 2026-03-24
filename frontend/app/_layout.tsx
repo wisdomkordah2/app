@@ -19,6 +19,12 @@ export default function RootLayout() {
             presentation: 'card',
           }}
         />
+        <Stack.Screen 
+          name="debug" 
+          options={{
+            presentation: 'card',
+          }}
+        />
       </Stack>
     </>
   );

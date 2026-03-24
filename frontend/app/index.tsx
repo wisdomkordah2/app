@@ -167,12 +167,20 @@ export default function DashboardScreen() {
           <Ionicons name="flash" size={28} color="#4CAF50" />
           <Text style={styles.headerTitle}>Meter Reader</Text>
         </View>
-        <TouchableOpacity
-          style={styles.settingsButton}
-          onPress={() => router.push('/settings')}
-        >
-          <Ionicons name="settings-outline" size={24} color="#BDBDBD" />
-        </TouchableOpacity>
+        <View style={styles.headerRight}>
+          <TouchableOpacity
+            style={styles.debugButton}
+            onPress={() => router.push('/debug')}
+          >
+            <Ionicons name="terminal" size={22} color="#FF9800" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.settingsButton}
+            onPress={() => router.push('/settings')}
+          >
+            <Ionicons name="settings-outline" size={24} color="#BDBDBD" />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -344,6 +352,16 @@ export default function DashboardScreen() {
           </View>
         </View>
 
+        {/* Debug Console Button */}
+        <TouchableOpacity
+          style={styles.debugConsoleButton}
+          onPress={() => router.push('/debug')}
+        >
+          <Ionicons name="terminal" size={20} color="#FF9800" />
+          <Text style={styles.debugConsoleText}>Open Debug Console</Text>
+          <Ionicons name="chevron-forward" size={20} color="#757575" />
+        </TouchableOpacity>
+
         {/* Raw Data Section (for debugging) */}
         {(rawSent || rawReceived) && (
           <View style={styles.rawDataSection}>
@@ -387,11 +405,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   headerTitle: {
     color: '#FFFFFF',
     fontSize: 20,
     fontWeight: 'bold',
     marginLeft: 8,
+  },
+  debugButton: {
+    padding: 8,
+    marginRight: 8,
   },
   settingsButton: {
     padding: 8,
@@ -512,6 +538,24 @@ const styles = StyleSheet.create({
   },
   stopButtonInactive: {
     borderColor: '#424242',
+  },
+  debugConsoleButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1E1E1E',
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: '#FF9800',
+  },
+  debugConsoleText: {
+    flex: 1,
+    color: '#FF9800',
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 10,
   },
   rawDataSection: {
     marginTop: 24,

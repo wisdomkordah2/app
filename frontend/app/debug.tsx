@@ -1,6 +1,10 @@
 /**
  * Debug Console Screen
  * For raw HEX communication testing with the smart meter
+ * 
+ * Protocol: DL/T645-2007
+ * Frame: 68 + ADDRESS(6 bytes) + 68 + CONTROL + LEN + DATA + CS + 16
+ * Encoding: Data bytes are encoded with +0x33 before sending
  */
 
 import React, { useState, useRef, useEffect } from 'react';
@@ -21,33 +25,45 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useMeterStore } from '../src/store/meterStore';
 import {
-  buildReadAllDataCommand,
-  buildReadStatusCommand,
   buildFrame,
   parseAddress,
   bytesToHex,
   hexToBytes,
   validateFrame,
   extractResponseData,
-  decodeData,
+  encodeData,
   CONTROL_CODES,
-  COMMANDS,
 } from '../src/utils/protocol';
 import { generateMockAllDataResponse, generateMockStatusResponse } from '../src/utils/mockMeter';
 
 interface LogEntry {
   id: string;
-  timestamp: Date;
+  timestamp: string;
   type: 'TX' | 'RX' | 'INFO' | 'ERROR' | 'SUCCESS';
   message: string;
   hex?: string;
 }
 
-// Predefined commands for quick access
+// Predefined commands for quick access (raw data bytes before +0x33 encoding)
 const QUICK_COMMANDS = [
-  { name: 'Read All Data', code: '00 02 91 00', description: 'Query all meter data' },
-  { name: 'Read Status', code: '00 02 92 00', description: 'Query device status' },
-  { name: 'Read Status Alt', code: '00 02 93 00', description: 'Alternative status query' },
+  { 
+    name: 'Read All Data', 
+    code: '00 02 91 00', 
+    description: 'Query all meter data',
+    encoded: '33 35 C4 33'  // After +0x33
+  },
+  { 
+    name: 'Read Status', 
+    code: '00 02 92 00', 
+    description: 'Query device status',
+    encoded: '33 35 C5 33'  // After +0x33
+  },
+  { 
+    name: 'Read Status Alt', 
+    code: '00 02 93 00', 
+    description: 'Alternative status query',
+    encoded: '33 35 C6 33'  // After +0x33
+  },
 ];
 
 export default function DebugScreen() {
@@ -61,11 +77,21 @@ export default function DebugScreen() {
   const [isConnected, setIsConnected] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
 
+  // Format timestamp as HH:MM:SS.mmm
+  const getTimestamp = (): string => {
+    const now = new Date();
+    const hours = now.getHours().toString().padStart(2, '0');
+    const mins = now.getMinutes().toString().padStart(2, '0');
+    const secs = now.getSeconds().toString().padStart(2, '0');
+    const ms = now.getMilliseconds().toString().padStart(3, '0');
+    return `${hours}:${mins}:${secs}.${ms}`;
+  };
+
   // Add log entry
   const addLog = (type: LogEntry['type'], message: string, hex?: string) => {
     const entry: LogEntry = {
       id: Date.now().toString() + Math.random().toString(36).substr(2, 9),
-      timestamp: new Date(),
+      timestamp: getTimestamp(),
       type,
       message,
       hex,
@@ -93,6 +119,8 @@ export default function DebugScreen() {
     addLog('INFO', 'Debug Console initialized');
     addLog('INFO', `Meter Address: ${settings.meterAddress}`);
     addLog('INFO', `Mock Mode: ${settings.mockModeEnabled ? 'ENABLED' : 'DISABLED'}`);
+    addLog('INFO', 'Protocol: DL/T645-2007');
+    addLog('INFO', 'Frame: 68+ADDR(6)+68+CTRL+LEN+DATA+CS+16');
   }, []);
 
   // Simulate Bluetooth connection
@@ -118,19 +146,32 @@ export default function DebugScreen() {
 
   // Build and send a command
   const sendCommand = (dataBytes: number[]) => {
+    if (!isConnected) {
+      addLog('ERROR', 'Not connected. Please connect first.');
+      return;
+    }
+
     try {
       // Parse meter address
       const address = parseAddress(meterAddress);
+      
+      // Log the original data bytes
+      const originalHex = bytesToHex(dataBytes);
+      addLog('INFO', `Command data (original): ${originalHex}`);
+      
+      // Show encoding process
+      const encodedBytes = encodeData(dataBytes);
+      const encodedHex = bytesToHex(encodedBytes);
+      addLog('INFO', `Command data (after +0x33): ${encodedHex}`);
       
       // Build the full frame
       const frame = buildFrame(address, CONTROL_CODES.DATA_OPERATIONS, dataBytes);
       const frameHex = bytesToHex(frame);
       
-      // Log sent data
-      addLog('TX', 'Sending command...', frameHex);
-      addLog('INFO', `Data field (before +0x33): ${bytesToHex(dataBytes)}`);
+      // Log sent data with clear formatting
+      addLog('TX', 'SENT:', frameHex);
       
-      if (settings.mockModeEnabled && isConnected) {
+      if (settings.mockModeEnabled) {
         // Simulate response delay
         setTimeout(() => {
           let response: number[];
@@ -138,31 +179,26 @@ export default function DebugScreen() {
           // Generate appropriate mock response based on command
           if (dataBytes[2] === 0x91) {
             response = generateMockAllDataResponse(address);
-            addLog('INFO', 'Command: Read All Data (00 02 91 00)');
           } else if (dataBytes[2] === 0x92 || dataBytes[2] === 0x93) {
             response = generateMockStatusResponse(address);
-            addLog('INFO', 'Command: Read Device Status');
           } else {
-            // Generic response
             response = generateMockAllDataResponse(address);
           }
           
           const responseHex = bytesToHex(response);
-          addLog('RX', 'Response received', responseHex);
+          addLog('RX', 'RECEIVED:', responseHex);
           
           // Validate and decode
           if (validateFrame(response)) {
-            addLog('SUCCESS', 'Frame validation: PASSED (Checksum OK)');
+            addLog('SUCCESS', 'Checksum: VALID');
             
             const decodedData = extractResponseData(response);
             const decodedHex = bytesToHex(decodedData);
-            addLog('INFO', `Decoded data (after -0x33): ${decodedHex}`);
+            addLog('INFO', `Decoded (after -0x33): ${decodedHex}`);
           } else {
-            addLog('ERROR', 'Frame validation: FAILED (Checksum mismatch)');
+            addLog('ERROR', 'Checksum: INVALID');
           }
-        }, 500);
-      } else if (!isConnected) {
-        addLog('ERROR', 'Not connected. Please connect first.');
+        }, 300);
       }
     } catch (error) {
       addLog('ERROR', `Error: ${error instanceof Error ? error.message : 'Unknown error'}`);
@@ -178,44 +214,22 @@ export default function DebugScreen() {
   // Send custom HEX command
   const sendCustomCommand = () => {
     if (!customHex.trim()) {
-      Alert.alert('Error', 'Please enter a HEX command');
+      Alert.alert('Error', 'Please enter HEX data bytes');
       return;
     }
     
+    // Clean the input - remove any non-hex characters
+    const cleanedHex = customHex.replace(/[^0-9A-Fa-f\s]/g, '').trim();
+    
     try {
-      const bytes = hexToBytes(customHex);
+      const bytes = hexToBytes(cleanedHex);
       if (bytes.length === 0) {
         throw new Error('Invalid HEX input');
       }
       sendCommand(bytes);
       setCustomHex('');
     } catch (error) {
-      addLog('ERROR', 'Invalid HEX format. Use format: 00 02 91 00');
-    }
-  };
-
-  // Send raw frame (without wrapping)
-  const sendRawFrame = () => {
-    if (!customHex.trim()) {
-      Alert.alert('Error', 'Please enter a raw HEX frame');
-      return;
-    }
-    
-    try {
-      const bytes = hexToBytes(customHex);
-      const frameHex = bytesToHex(bytes);
-      
-      addLog('TX', 'Sending raw frame...', frameHex);
-      
-      if (settings.mockModeEnabled && isConnected) {
-        setTimeout(() => {
-          addLog('INFO', 'Raw frame sent (no mock response for raw frames)');
-        }, 300);
-      } else if (!isConnected) {
-        addLog('ERROR', 'Not connected');
-      }
-    } catch (error) {
-      addLog('ERROR', 'Invalid HEX format');
+      addLog('ERROR', 'Invalid HEX format. Use: 00 02 91 00');
     }
   };
 
@@ -230,20 +244,9 @@ export default function DebugScreen() {
     }
   };
 
-  // Format timestamp
-  const formatTime = (date: Date) => {
-    return date.toLocaleTimeString('en-US', { 
-      hour12: false, 
-      hour: '2-digit', 
-      minute: '2-digit', 
-      second: '2-digit',
-      fractionalSecondDigits: 3
-    });
-  };
-
   return (
     <SafeAreaView style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor="#121212" />
+      <StatusBar barStyle="light-content" backgroundColor="#0D0D0D" />
       
       {/* Header */}
       <View style={styles.header}>
@@ -304,7 +307,7 @@ export default function DebugScreen() {
 
         {/* Quick Commands */}
         <View style={styles.quickCommands}>
-          <Text style={styles.sectionLabel}>Quick Commands:</Text>
+          <Text style={styles.sectionLabel}>Quick Commands (data before +0x33):</Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false}>
             {QUICK_COMMANDS.map((cmd, index) => (
               <TouchableOpacity
@@ -340,7 +343,7 @@ export default function DebugScreen() {
             {logs.map((log) => (
               <View key={log.id} style={styles.logEntry}>
                 <View style={styles.logHeader}>
-                  <Text style={styles.logTimestamp}>{formatTime(log.timestamp)}</Text>
+                  <Text style={styles.logTimestamp}>[{log.timestamp}]</Text>
                   <View style={[styles.logTypeBadge, { backgroundColor: getLogColor(log.type) + '30' }]}>
                     <Text style={[styles.logTypeText, { color: getLogColor(log.type) }]}>
                       {log.type}
@@ -362,7 +365,7 @@ export default function DebugScreen() {
 
         {/* Custom Command Input */}
         <View style={styles.inputSection}>
-          <Text style={styles.inputLabel}>Custom Data (HEX):</Text>
+          <Text style={styles.inputLabel}>Custom Data (HEX bytes before +0x33):</Text>
           <View style={styles.inputRow}>
             <TextInput
               style={styles.hexInput}
@@ -380,7 +383,7 @@ export default function DebugScreen() {
             </TouchableOpacity>
           </View>
           <Text style={styles.inputHint}>
-            Enter data bytes (will be wrapped in frame with address and checksum)
+            Frame built: 68 + ADDR + 68 + A0 + LEN + DATA(+0x33) + CS + 16
           </Text>
         </View>
       </KeyboardAvoidingView>
@@ -590,7 +593,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   hexText: {
-    fontSize: 11,
+    fontSize: 12,
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     lineHeight: 18,
   },
@@ -631,5 +634,6 @@ const styles = StyleSheet.create({
     color: '#616161',
     fontSize: 10,
     marginTop: 6,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
   },
 });
